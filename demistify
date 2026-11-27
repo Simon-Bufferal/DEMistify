@@ -1,0 +1,188 @@
+#!/bin/bash
+# ========================================================================= #
+# Executable demistify - version 1.7 - 26/11/27 - Bash 3.2                  #
+# CONTACT: Simon Bufféral - simon.bufferal@ens.fr                           #
+# -> Runs the selected DEMistify stages in processing order.                #
+#                                                                           #
+# USAGE: $ demistify DEM.tif [options] [-- prepare options]                 #
+#                                                                           #
+# REQUIREMENTS: Python 3.12+, GDAL 3.12+ command-line tools on PATH.        #
+#     Keep the Python stages beside this launcher and their shared          #
+#     modules in python_modules/.                                           #
+#                                                                           #
+# INPUT: DEM.tif is the input raster for the first selected stage.          #
+#                                                                           #
+# OPTIONS:                                                                  #
+#     -s LIST          Select stages, default 1,2,3,4.                      #
+#                      1 prepare: clean nodata and reproject                #
+#                      2 quality: audit, validity mask and Byte elevation   #
+#                      3 derivatives: hillshade, slope and roughness        #
+#                      4 blend: combine the three derivatives               #
+#     --no-flat        Disable the zero-frequency test in stages 1 and 2.   #
+#     --prepared-output PATH                                                #
+#                      Set the prepared DEM path.                           #
+#     --overwrite      Allow replacement of existing output products.       #
+#     --no-overwrite   Refuse replacement; this is the default.             #
+#     --no-compress    Disable compression in the selected stages.          #
+#     -y, --non-interactive                                                 #
+#                      Use supplied options and defaults without prompts.   #
+#     -h, --help       Print this header.                                   #
+#     --               Pass remaining arguments to dem_prepare.py.          #
+#                                                                           #
+# OUTPUT:                                                                   #
+#     Preparation writes DEM_prepared.tif unless another path is supplied.  #
+#     Later stages use that raster when stage 1 runs in this invocation;    #
+#     otherwise they use DEM.tif. Products are written beside that raster.  #
+#     Stage 4 requires all three derivative rasters to exist.               #
+#     Processing settings are recorded in <stem>_demistify.json.            #
+#                                                                           #
+# EXAMPLES: $ bash demistify DEM.tif -y -- --target-crs EPSG:32634          #
+#           $ bash demistify DEM_prepared.tif -s 3,4 -y                     #
+# ========================================================================= #
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+########################### FUNCTIONS
+
+banner () {
+    echo
+    echo "############################################################"
+    echo "# $1"
+    echo "############################################################"
+}
+
+die () {
+    echo "Error: $1" >&2
+    exit 1
+}
+
+# Match a complete comma-delimited entry in the selected step list.
+wanted () {
+    case ",$STEPS," in
+        *",$1,"*) return 0 ;;
+        *)        return 1 ;;
+    esac
+}
+
+##############################################################################
+########################### STDIN
+
+STEPS='1,2,3,4'
+YES=''
+ASKALL=''
+RAW=''
+DEM=''
+EXTRA=()
+WRITE=''
+FLAT=''
+PREPARED=''
+
+while [ $# -gt 0 ] ; do
+    case "$1" in
+        -y|--non-interactive)  YES='-y' ;;
+        --no-compress)  RAW='--no-compress' ;;
+        --no-flat) FLAT='--no-flat' ;;
+        --prepared-output) shift; [ $# -gt 0 ] || die "--prepared-output needs a path"; PREPARED="$1" ;;
+        --overwrite) WRITE='--overwrite' ;;
+        --no-overwrite) WRITE='--no-overwrite' ;;
+        -s)  shift ; [ $# -gt 0 ] || die "-s needs a step list"; STEPS="$1" ;;
+        -s*) STEPS="${1//-s/}" ;;
+        -h|--help)
+            # The closing separator marks the end of the help text.
+            sed -n '2p;3,/^# ==*/p' "${BASH_SOURCE[0]}"
+            exit 0 ;;
+        --) shift ; EXTRA+=("$@") ; break ;;
+        *)   if [ -z "$DEM" ] ; then DEM="$1" ; else EXTRA+=("$1") ; fi ;;
+    esac
+    shift
+done
+
+case "$STEPS" in
+    *[!1-4,]*|,*|*,|*,,*|'') die "steps must be a comma-separated list from 1,2,3,4" ;;
+esac
+
+[ -z "$DEM" ] && die "no DEM given. Try: demistify DEM.tif"
+[ -f "$DEM" ] || die "'$DEM' is not there."
+
+# Absolute paths keep the input location consistent across stages.
+DEM="$(cd "$(dirname "$DEM")" && pwd)/$(basename "$DEM")"
+DIR="$(dirname "$DEM")"
+STEM="$(basename "${DEM%.*}")"
+if [ -z "$PREPARED" ] ; then PREPARED="$DIR/${STEM}_prepared.tif" ; fi
+PREPARED="$(python3 -c 'from pathlib import Path; import sys; print(Path(sys.argv[1]).expanduser().resolve())' "$PREPARED")"
+
+# Pass the response to each stage so it does not repeat the defaults prompt.
+# Declining enables the individual parameter prompts.
+echo "############################################################"
+echo
+echo ">> Running the whole DEMistify process in sequence."
+echo " |"
+echo " | Using $DEM"
+
+if [ -z "$YES" ] && [ -t 0 ] ; then
+    echo " |"
+    printf ' | Run all parameters as default [Y/n]: '
+    read -r ANSWER
+    case "$ANSWER" in
+        ''|y|Y|yes|YES|Yes) YES='-y' ;;
+        *)                  ASKALL='--ask-all' ;;
+    esac
+fi
+
+# The first three Python stages accept only the long non-interactive flag.
+if [ -n "$YES" ] ; then
+    QUIET='--non-interactive'
+else
+    QUIET=''
+fi
+
+##############################################################################
+########################### MAIN
+
+CURRENT="$DEM"
+
+########################### 1. Prepare
+
+if wanted 1 ; then
+    banner "1/4  Prepare - fold the hidden nodata in, reproject"
+    python3 "$HERE/dem_prepare.py" "$DEM" "$PREPARED" $QUIET $ASKALL $RAW $WRITE $FLAT "${EXTRA[@]}" \
+        || die "dem_prepare.py stopped."
+fi
+
+# Use the prepared raster only when preparation ran in this invocation.
+if wanted 1 ; then
+    CURRENT="$PREPARED"
+fi
+DIR="$(dirname "$CURRENT")"
+STEM="$(basename "${CURRENT%.*}")"
+
+########################### 2. Quality
+
+if wanted 2 ; then
+    banner "2/4  Quality - validity mask and a Byte version"
+    python3 "$HERE/dem_quality.py" "$CURRENT" $QUIET $ASKALL $RAW $WRITE $FLAT \
+        --mask "$DIR/${STEM}_mask.tif" \
+        || die "dem_quality.py stopped."
+fi
+
+########################### 3. Derivatives
+
+if wanted 3 ; then
+    banner "3/4  Derivatives - hillshade, slope, roughness"
+    python3 "$HERE/dem_derivatives.py" "$CURRENT" $QUIET $ASKALL $RAW $WRITE \
+        || die "dem_derivatives.py stopped."
+fi
+
+########################### 4. Blend
+
+if wanted 4 ; then
+    banner "4/4  Beautiful DEM - blend the three together"
+    python3 "$HERE/dem_blend.py" "$CURRENT" $YES $ASKALL $RAW $WRITE \
+        || die "dem_blend.py stopped."
+fi
+
+banner "Done"
+echo ">> DEM used:   $CURRENT"
+echo " | Outputs in: $DIR"
+echo " | Provenance: $DIR/${STEM}_demistify.json"
+echo ""

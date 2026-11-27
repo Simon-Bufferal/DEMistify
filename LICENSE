@@ -1,0 +1,35 @@
+DEMistify
+
+Copyright (c) 2026 Simon Bufféral
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and its documentation (the "Software"), to deal in the
+Software without restriction, including without limitation the rights to use,
+copy, modify, merge, publish, distribute, sublicense and/or sell copies of the
+Software, and to permit persons to whom the Software is furnished to do so,
+subject to the two conditions below.
+
+1. ATTRIBUTION
+
+   The above copyright notice and this permission notice shall be included in
+   all copies or substantial portions of the Software.
+
+2. CITATION
+
+   Any published work (article, thesis, poster, report, map or dataset) whose
+   results were produced or prepared with the help of the Software shall cite
+   the Software using the entry in CITATION.bib until the reference
+   publication is available. Once the reference publication is available,
+   cite it as specified in CITATION.bib.
+
+   This citation condition requires no separate permission to use the
+   Software. The Software may be used in any setting, including commercial
+   use, subject to the conditions above.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
